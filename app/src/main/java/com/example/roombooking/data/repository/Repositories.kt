@@ -143,7 +143,8 @@ class EventRepository @Inject constructor(
                     start = "${event.dateStart}T${event.timeStart}:00+03:00",
                     end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
                     location = event.roomName ?: "",
-                    externalId = id.toString()
+                    externalId = id.toString(),
+                    participants = event.participants
                 ).getOrNull()
                 if (yandexId != null) {
                     eventDao.updateEvent(eventDao.getEventById(id)!!.copy(yandexEventId = yandexId))
@@ -176,7 +177,8 @@ class EventRepository @Inject constructor(
                     start = "${event.dateStart}T${event.timeStart}:00+03:00",
                     end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
                     location = event.roomName ?: "",
-                    externalId = event.id.toString()
+                    externalId = event.id.toString(),
+                    participants = event.participants
                 )
             } catch (e: Exception) {
                 android.util.Log.e("EventRepo", "Yandex update failed: ${e.message}")
@@ -321,7 +323,8 @@ class EventRepository @Inject constructor(
                                 start = "${event.dateStart}T${event.timeStart}:00+03:00",
                                 end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
                                 location = event.roomName ?: "",
-                                externalId = event.id.toString()
+                                externalId = event.id.toString(),
+                                participants = event.participants
                             ).getOrNull()
 
                             if (yId != null) {

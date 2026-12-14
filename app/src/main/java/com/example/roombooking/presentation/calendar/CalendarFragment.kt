@@ -395,7 +395,21 @@ class CalendarFragment : Fragment() {
     }
 
     private fun openEventDetail(event: Event) {
-        val bundle = android.os.Bundle().apply { putLong("eventId", event.id) }
+        val bundle = android.os.Bundle().apply {
+            putLong("eventId", event.id)
+            // События из Яндекс Календаря живут только в памяти (в БД их нет, id = 0),
+            // поэтому экран деталей не найдёт их по id — передаём данные целиком
+            if (event.id <= 0L) {
+                putBoolean("external", true)
+                putString("title", event.title)
+                putString("dateStart", event.dateStart)
+                putString("dateEnd", event.dateEnd)
+                putString("timeStart", event.timeStart)
+                putString("timeEnd", event.timeEnd)
+                putString("roomName", event.roomName)
+                putString("description", event.description)
+            }
+        }
         findNavController().navigate(R.id.eventDetailFragment, bundle)
     }
 

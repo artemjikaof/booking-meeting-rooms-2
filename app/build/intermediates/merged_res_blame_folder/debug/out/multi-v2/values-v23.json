@@ -4,7 +4,7 @@
             "outputFile": "com.example.roombooking.app-mergeDebugResources-56:/values-v23/values-v23.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Mechrevo\\.gradle\\caches\\transforms-3\\5d1ec7620edeb2da2486b2a341cbe2b2\\transformed\\material-1.11.0\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\1\\.gradle\\caches\\transforms-3\\5d1ec7620edeb2da2486b2a341cbe2b2\\transformed\\material-1.11.0\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2,5,9,13,16,19,22,25,28,32",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4",
@@ -23,7 +23,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\Mechrevo\\.gradle\\caches\\transforms-3\\fd8385cc6aca2f8546754c12586f5ab5\\transformed\\work-runtime-2.9.0\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\1\\.gradle\\caches\\transforms-3\\fd8385cc6aca2f8546754c12586f5ab5\\transformed\\work-runtime-2.9.0\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2,3",
                         "startColumns": "4,4",
@@ -33,7 +33,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\Mechrevo\\.gradle\\caches\\transforms-3\\efcbb6c16591e9fe4b53d9c396822f2c\\transformed\\appcompat-1.6.1\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\1\\.gradle\\caches\\transforms-3\\efcbb6c16591e9fe4b53d9c396822f2c\\transformed\\appcompat-1.6.1\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,20,34,35,36,39,43,44,45,46",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -52,7 +52,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\Mechrevo\\.gradle\\caches\\transforms-3\\b482109527e51dc7d12dd579f6eb71d8\\transformed\\cardview-1.0.0\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\1\\.gradle\\caches\\transforms-3\\b482109527e51dc7d12dd579f6eb71d8\\transformed\\cardview-1.0.0\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

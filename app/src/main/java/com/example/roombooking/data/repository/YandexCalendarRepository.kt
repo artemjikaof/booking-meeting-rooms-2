@@ -164,7 +164,8 @@ class YandexCalendarRepository @Inject constructor(
         start: String,
         end: String,
         location: String,
-        externalId: String
+        externalId: String,
+        participants: String = ""
     ): Result<String> {
         val login = syncPrefs.yandexLogin ?: tokenManager.getUserLogin()
         ?: return Result.failure(Exception("Не авторизован"))
@@ -176,7 +177,7 @@ class YandexCalendarRepository @Inject constructor(
                 val url = "https://caldav.yandex.ru/calendars/$login/events-default/$externalId.ics"
                 android.util.Log.d("YandexRepo", "CalDAV PUT: $url")
 
-                val ics = generateIcs(summary, description, start, end, location, externalId)
+                val ics = generateIcs(summary, description, start, end, location, externalId, participants)
 
                 val request = Request.Builder()
                     .url(url)
@@ -205,8 +206,11 @@ class YandexCalendarRepository @Inject constructor(
 
     suspend fun updateYandexEvent(
         yandexEventId: String, summary: String, description: String?,
-        start: String, end: String, location: String, externalId: String
-    ): Result<Unit> = syncBookingToYandex(summary, description, start, end, location, externalId).map {}
+        start: String, end: String, location: String, externalId: String,
+        participants: String = ""
+    ): Result<Unit> = syncBookingToYandex(
+        summary, description, start, end, location, externalId, participants
+    ).map {}
 
     suspend fun deleteYandexEvent(yandexEventId: String): Result<Unit> {
         val login = syncPrefs.yandexLogin ?: tokenManager.getUserLogin()
@@ -239,8 +243,19 @@ class YandexCalendarRepository @Inject constructor(
 
     private fun generateIcs(
         summary: String, description: String?,
-        start: String, end: String, location: String, externalId: String
+        start: String, end: String, location: String, externalId: String,
+        participants: String = ""
     ): String {
+        // Яндекс показывает в поле «Участники» только реальные e-mail приглашённых,
+        // а в приложении участники — свободный текст (фамилии). Поэтому кладём их
+        // в описание события, там они гарантированно видны.
+        val fullDescription = buildString {
+            append(description.orEmpty())
+            if (participants.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append("Участники: ").append(participants.trim())
+            }
+        }
         // ИСПРАВЛЕНО: конвертируем в UTC — суффикс Z означает UTC,
         // Яндекс сам покажет время в локальной зоне пользователя
         // Раньше было +03:00 хардкодом — из-за этого сдвиг на 3 часа
@@ -263,7 +278,7 @@ class YandexCalendarRepository @Inject constructor(
             append("DTSTART:${startUtc.format(icsDateFormatter)}\r\n")
             append("DTEND:${endUtc.format(icsDateFormatter)}\r\n")
             append("SUMMARY:${escape(summary)}\r\n")
-            append("DESCRIPTION:${escape(description ?: "")}\r\n")
+            append("DESCRIPTION:${escape(fullDescription)}\r\n")
             append("LOCATION:${escape(location)}\r\n")
             append("END:VEVENT\r\n")
             append("END:VCALENDAR\r\n")
@@ -277,11 +292,13 @@ class YandexCalendarRepository @Inject constructor(
         val vcalRegex = Regex("BEGIN:VCALENDAR.*?END:VCALENDAR", RegexOption.DOT_MATCHES_ALL)
         vcalRegex.findAll(xml).forEach { match ->
             try {
-                val ics = match.value
+                // Длинные строки в ICS переносятся (продолжение начинается с пробела) —
+                // склеиваем, иначе длинное описание с участниками обрежется
+                val ics = match.value.replace(Regex("\r?\n[ \t]"), "")
                 val uid = extractIcsField(ics, "UID") ?: return@forEach
-                val summary = extractIcsField(ics, "SUMMARY") ?: ""
-                val description = extractIcsField(ics, "DESCRIPTION") ?: ""
-                val location = extractIcsField(ics, "LOCATION") ?: ""
+                val summary = unescapeIcs(extractIcsField(ics, "SUMMARY") ?: "")
+                val description = unescapeIcs(extractIcsField(ics, "DESCRIPTION") ?: "")
+                val location = unescapeIcs(extractIcsField(ics, "LOCATION") ?: "")
                 // ИСПРАВЛЕНО: используем extractIcsFieldWithParams — умеет читать TZID=
                 val dtStart = parseIcsDate(extractIcsFieldWithParams(ics, "DTSTART")) ?: return@forEach
                 val dtEnd = parseIcsDate(extractIcsFieldWithParams(ics, "DTEND")) ?: dtStart + 3600_000
@@ -296,6 +313,15 @@ class YandexCalendarRepository @Inject constructor(
         }
         return events
     }
+
+    // Снимаем экранирование ICS за один проход (\n, \, \; и \\)
+    private fun unescapeIcs(s: String): String =
+        Regex("\\\\(.)").replace(s) { m ->
+            when (m.groupValues[1]) {
+                "n", "N" -> "\n"
+                else -> m.groupValues[1]
+            }
+        }
 
     private fun extractIcsField(ics: String, field: String): String? =
         Regex("^$field[^:;]*:(.+)$", RegexOption.MULTILINE)

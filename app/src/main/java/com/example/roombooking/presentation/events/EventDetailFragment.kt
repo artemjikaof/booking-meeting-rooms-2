@@ -48,6 +48,27 @@ class EventDetailFragment : Fragment() {
     }
 
     private fun loadEvent() {
+        // Внешнее событие (из Яндекс Календаря): данные пришли в аргументах, только просмотр
+        val args = arguments
+        if (args?.getBoolean("external", false) == true) {
+            val event = Event(
+                title = args.getString("title").orEmpty(),
+                dateStart = args.getString("dateStart").orEmpty(),
+                dateEnd = args.getString("dateEnd").orEmpty(),
+                timeStart = args.getString("timeStart").orEmpty(),
+                timeEnd = args.getString("timeEnd").orEmpty(),
+                roomId = -1,
+                roomName = args.getString("roomName").orEmpty(),
+                description = args.getString("description").orEmpty(),
+                fromDeviceCalendar = true
+            )
+            currentEvent = event
+            bindEvent(event)
+            binding.btnEdit.visibility = View.GONE
+            binding.btnDelete.visibility = View.GONE
+            binding.tvSyncStatus.text = "Из системного календаря (только просмотр)"
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val event = eventRepository.getEventById(eventId)
             if (event == null) {
