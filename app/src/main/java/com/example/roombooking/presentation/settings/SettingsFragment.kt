@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
-import com.example.roombooking.data.repository.SyncConflictData
 import com.example.roombooking.databinding.FragmentSettingsBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
@@ -145,11 +144,6 @@ class SettingsFragment : Fragment() {
                 binding.etFilterTags.setText(tags)
             }
         }
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.conflicts.collect { conflicts ->
-                if (conflicts.isNotEmpty()) showConflictDialog(conflicts.first())
-            }
-        }
     }
 
     private fun showAppPasswordDialog() {
@@ -206,18 +200,6 @@ class SettingsFragment : Fragment() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Выберите календарь")
             .setItems(items) { _, which -> viewModel.selectCalendar(calendars[which].id) }
-            .show()
-    }
-
-    private fun showConflictDialog(conflict: SyncConflictData) {
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Конфликт синхронизации")
-            .setMessage(
-                "«${conflict.appVersion.title}» изменено и в приложении, и в системном календаре. Какую версию сохранить?"
-            )
-            .setPositiveButton("Из приложения") { _, _ -> viewModel.resolveConflict(conflict) }
-            .setNeutralButton("Из календаря") { _, _ -> viewModel.resolveConflict(conflict) }
-            .setNegativeButton("Позже", null)
             .show()
     }
 

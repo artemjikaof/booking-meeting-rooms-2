@@ -96,7 +96,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun syncNow() {
-        if (!hasCalendarPermission) {
+        // Яндекс синхронизируется и без доступа к системному календарю
+        if (!hasCalendarPermission && !yandexRepository.isAuthorized()) {
             _syncStatus.value = "Нет разрешения на доступ к календарю"
             return
         }

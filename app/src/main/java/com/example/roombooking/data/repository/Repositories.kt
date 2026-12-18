@@ -3,10 +3,18 @@ package com.example.roombooking.data.repository
 import com.example.roombooking.data.local.*
 import com.example.roombooking.domain.model.Event
 import com.example.roombooking.domain.model.Room
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -79,6 +87,10 @@ class EventRepository @Inject constructor(
     private val prefs: SyncPreferences,
     private val yandexRepository: YandexCalendarRepository
 ) {
+    // Нерешённые конфликты синхронизации с системным календарём — их показывает главный экран
+    private val _pendingConflicts = MutableStateFlow<List<SyncConflictData>>(emptyList())
+    val pendingConflicts: StateFlow<List<SyncConflictData>> = _pendingConflicts.asStateFlow()
+
     fun getAllEvents(): Flow<List<Event>> =
         eventDao.getAllEvents().map { list -> list.map { it.toDomain() } }
 
@@ -128,6 +140,7 @@ class EventRepository @Inject constructor(
                     val calEventId = calendarSyncManager.insertEventToCalendar(event, calId)
                     if (calEventId != null) {
                         eventDao.updateEvent(event.copy(id = id, deviceCalendarEventId = calEventId).toEntity())
+                        prefs.setSyncBase(id, EventContent.of(event.toEntity()))
                     }
                 }
             } catch (e: Exception) {
@@ -162,7 +175,7 @@ class EventRepository @Inject constructor(
 
         if (event.syncToDeviceCalendar && event.deviceCalendarEventId != null && prefs.syncEnabled) {
             try {
-                calendarSyncManager.updateEventInCalendar(event.deviceCalendarEventId, event)
+                pushToCalendarIfUnchanged(event)
             } catch (e: Exception) {
                 android.util.Log.w("EventRepo", "Calendar sync failed on update: ${e.message}")
             }
@@ -188,6 +201,7 @@ class EventRepository @Inject constructor(
 
     suspend fun deleteEvent(event: Event) {
         eventDao.deleteEvent(event.toEntity())
+        prefs.clearSyncBase(event.id)
 
         if (event.deviceCalendarEventId != null && prefs.syncEnabled) {
             try {
@@ -208,21 +222,34 @@ class EventRepository @Inject constructor(
 
     // ИСПРАВЛЕНО: Яндекс синхронизируется независимо от syncEnabled/selectedCalendarId
     // syncEnabled влияет только на системный Calendar Provider
-    suspend fun syncWithDeviceCalendar(): List<SyncConflictData> {
+    /**
+     * includeYandex = false — только системный календарь (так синхронизируем при запуске приложения).
+     * Обращения к Calendar Provider блокирующие, поэтому всё выполняется на IO-потоке.
+     */
+    suspend fun syncWithDeviceCalendar(includeYandex: Boolean = true): List<SyncConflictData> =
+        withContext(Dispatchers.IO) {
+            val conflicts = syncInternal(includeYandex)
+            _pendingConflicts.value = conflicts
+            conflicts
+        }
+
+    private suspend fun syncInternal(includeYandex: Boolean): List<SyncConflictData> {
         val conflicts = mutableListOf<SyncConflictData>()
         val zone = ZoneId.systemDefault()
 
         android.util.Log.d("EventRepo", "=== SYNC START: syncEnabled=${prefs.syncEnabled}, calId=${prefs.selectedCalendarId}, yandex=${yandexRepository.isAuthorized()} ===")
 
         // ── Системный Calendar Provider ──────────────────────────────────────
-        if (prefs.syncEnabled) {
+        if (prefs.syncEnabled && calendarSyncManager.hasPermission()) {
             val calendarId: Long? = prefs.selectedCalendarId
             if (calendarId == null) {
                 android.util.Log.w("EventRepo", "syncEnabled=true но календарь не выбран!")
             } else {
                 val filterTags: List<String> = prefs.filterTags
                 android.util.Log.d("EventRepo", "Device calendar $calendarId, tags=$filterTags")
-                val calEvents: List<CalendarEventData> = calendarSyncManager.readCalendarEvents(calendarId, filterTags)
+                // События, уже связанные с приложением, синхронизируем независимо от меток
+                val linkedIds: Set<Long> = eventDao.getAllEventsSync().mapNotNull { it.deviceCalendarEventId }.toSet()
+                val calEvents: List<CalendarEventData> = calendarSyncManager.readCalendarEvents(calendarId, filterTags, linkedIds)
                 android.util.Log.d("EventRepo", "Device calendar events: ${calEvents.size}")
 
                 for (calEvent in calEvents) {
@@ -235,7 +262,7 @@ class EventRepository @Inject constructor(
 
                     if (existing == null) {
                         val (roomId, roomName) = resolveRoomByName(calEvent.location)
-                        eventDao.insertEvent(EventEntity(
+                        val newId = eventDao.insertEvent(EventEntity(
                             title = calEvent.title,
                             dateStart = dateStr,
                             dateEnd = endLocal.toLocalDate().toString(),
@@ -249,20 +276,24 @@ class EventRepository @Inject constructor(
                             fromDeviceCalendar = true,
                             lastModifiedInCalendar = calEvent.dtStart
                         ))
+                        prefs.setSyncBase(newId, EventContent.of(calEvent, zone))
                         android.util.Log.d("EventRepo", "Inserted from device calendar: '${calEvent.title}'")
                     } else {
-                        val calNowModified = calEvent.dtStart
-                        val calModified = existing.lastModifiedInCalendar ?: 0L
-                        if (existing.lastModifiedInApp > calModified && calNowModified != calModified) {
-                            conflicts.add(SyncConflictData(existing.id, existing, calEvent))
-                        } else if (calNowModified != calModified) {
-                            eventDao.updateEvent(existing.copy(
-                                title = calEvent.title,
-                                dateStart = dateStr,
-                                timeStart = timeStartStr,
-                                timeEnd = timeEndStr,
-                                lastModifiedInCalendar = calNowModified
-                            ))
+                        val appContent = EventContent.of(existing)
+                        val calContent = EventContent.of(calEvent, zone)
+                        when (decideSync(appContent, calContent, prefs.getSyncBase(existing.id))) {
+                            // Версии совпадают — запоминаем, что синхронизированы
+                            SyncDecision.IN_SYNC -> prefs.setSyncBase(existing.id, calContent)
+                            // Менялось только в календаре — забираем изменения в приложение
+                            SyncDecision.TAKE_CALENDAR -> applyCalendarContent(existing, calContent)
+                            // Менялось только в приложении — отправляем в календарь
+                            SyncDecision.PUSH_APP -> {
+                                calendarSyncManager.updateEventInCalendar(calEvent.id, existing.toDomain())
+                                prefs.setSyncBase(existing.id, appContent)
+                            }
+                            // Менялось и там, и там — решает пользователь
+                            SyncDecision.CONFLICT ->
+                                conflicts.add(SyncConflictData(existing.id, existing, calEvent))
                         }
                     }
                 }
@@ -270,7 +301,7 @@ class EventRepository @Inject constructor(
         }
 
         // ── Яндекс Календарь — независимо от syncEnabled ────────────────────
-        if (yandexRepository.isAuthorized()) {
+        if (includeYandex && yandexRepository.isAuthorized()) {
             try {
                 android.util.Log.d("EventRepo", "Fetching Yandex events...")
                 val yandexResult: Result<List<CalendarEventData>> = yandexRepository.getYandexEvents()
@@ -286,7 +317,11 @@ class EventRepository @Inject constructor(
                     // Импортируем из Яндекса в приложение
                     for (yEvent in yEvents) {
                         val yIdStr: String = yEvent.id.toString()
-                        val existing: EventEntity? = allLocal.find { it.yandexEventId == yIdStr }
+                        // Основной ключ — имя файла события в Яндексе (ref). Хэш UID — для событий,
+                        // импортированных раньше. Так событие, созданное в приложении, не вернётся дублем.
+                        val yKey: String = yEvent.ref ?: yIdStr
+                        val existing: EventEntity? =
+                            allLocal.find { it.yandexEventId == yKey } ?: allLocal.find { it.yandexEventId == yIdStr }
 
                         if (existing == null) {
                             val startLocal2 = Instant.ofEpochMilli(yEvent.dtStart).atZone(zone).toLocalDateTime()
@@ -302,10 +337,14 @@ class EventRepository @Inject constructor(
                                 roomId = roomId,
                                 roomName = roomName,
                                 description = yEvent.description,
-                                yandexEventId = yIdStr,
+                                yandexEventId = yKey,
                                 fromDeviceCalendar = false
                             ))
                             android.util.Log.d("EventRepo", "Inserted from Yandex: '${yEvent.title}', room='$roomName'")
+                        } else if (existing.yandexEventId != yKey) {
+                            // Импортировано по хэшу UID — переходим на имя файла, чтобы правка и удаление
+                            // попадали в нужное событие Яндекса
+                            eventDao.updateEvent(existing.copy(yandexEventId = yKey))
                         }
                     }
 
@@ -347,7 +386,106 @@ class EventRepository @Inject constructor(
         android.util.Log.d("EventRepo", "=== SYNC END, conflicts=${conflicts.size} ===")
         return conflicts
     }
+
+    // ─── Конфликты синхронизации ──────────────────────────────────────────
+
+    /** Можно ли объединить версии: ни одно поле не менялось с обеих сторон по-разному. */
+    fun canMerge(conflict: SyncConflictData): Boolean = mergeContent(
+        EventContent.of(conflict.appVersion),
+        EventContent.of(conflict.calendarVersion, ZoneId.systemDefault()),
+        prefs.getSyncBase(conflict.eventId)
+    ) != null
+
+    /** Применяет выбор пользователя. false — объединить не получилось. */
+    suspend fun resolveSyncConflict(conflict: SyncConflictData, resolution: ConflictResolution): Boolean =
+        withContext(Dispatchers.IO) {
+            // Берём свежую запись: пока открыт диалог, она могла измениться
+            val entity = eventDao.getEventById(conflict.eventId)
+            if (entity == null) {
+                dropConflict(conflict)
+                return@withContext true
+            }
+            val calEventId = conflict.calendarVersion.id
+            val calContent = EventContent.of(conflict.calendarVersion, ZoneId.systemDefault())
+
+            val done = when (resolution) {
+                ConflictResolution.USE_APP -> {
+                    calendarSyncManager.updateEventInCalendar(calEventId, entity.toDomain())
+                    prefs.setSyncBase(entity.id, EventContent.of(entity))
+                    true
+                }
+                ConflictResolution.USE_CALENDAR -> {
+                    applyCalendarContent(entity, calContent)
+                    true
+                }
+                ConflictResolution.MERGE -> {
+                    val merged = mergeContent(EventContent.of(entity), calContent, prefs.getSyncBase(entity.id))
+                    if (merged == null) {
+                        false
+                    } else {
+                        applyCalendarContent(entity, merged)
+                        // Объединённый результат записываем и в календарь
+                        eventDao.getEventById(entity.id)?.let {
+                            calendarSyncManager.updateEventInCalendar(calEventId, it.toDomain())
+                        }
+                        true
+                    }
+                }
+            }
+            if (done) dropConflict(conflict)
+            done
+        }
+
+    private fun dropConflict(conflict: SyncConflictData) {
+        _pendingConflicts.update { list -> list.filterNot { it.eventId == conflict.eventId } }
+    }
+
+    /** Записывает версию из календаря в приложение. */
+    private suspend fun applyCalendarContent(entity: EventEntity, c: EventContent) {
+        val (roomId, roomName) =
+            if (c.location == entity.roomName.trim()) Pair(entity.roomId, entity.roomName)
+            else resolveRoomByName(c.location)
+        val start = LocalDateTime.parse(c.start)
+        val end = LocalDateTime.parse(c.end)
+        eventDao.updateEvent(entity.copy(
+            title = c.title,
+            dateStart = start.toLocalDate().toString(),
+            timeStart = start.format(HH_MM),
+            dateEnd = end.toLocalDate().toString(),
+            timeEnd = end.format(HH_MM),
+            roomId = roomId,
+            roomName = roomName,
+            description = c.description,
+            lastModifiedInApp = System.currentTimeMillis()
+        ))
+        prefs.setSyncBase(entity.id, c)
+    }
+
+    /**
+     * Отправляет правку в системный календарь, только если там событие не менялось параллельно.
+     * Иначе не затираем чужие изменения: конфликт покажем при ближайшей синхронизации.
+     */
+    private suspend fun pushToCalendarIfUnchanged(event: Event) {
+        withContext(Dispatchers.IO) {
+            val calEventId = event.deviceCalendarEventId ?: return@withContext
+            val content = EventContent.of(event.toEntity())
+            val base = prefs.getSyncBase(event.id)
+            val current = calendarSyncManager.readEventById(calEventId)
+                ?.let { EventContent.of(it, ZoneId.systemDefault()) }
+            if (current != null && base != null && current != base && current != content) {
+                android.util.Log.w("EventRepo", "Calendar event $calEventId changed too — leaving it for conflict resolution")
+                return@withContext
+            }
+            calendarSyncManager.updateEventInCalendar(calEventId, event)
+            prefs.setSyncBase(event.id, content)
+        }
+    }
 }
+
+private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/** Выбор пользователя при конфликте синхронизации. */
+enum class ConflictResolution { USE_APP, USE_CALENDAR, MERGE }
 
 data class SyncConflictData(
     val eventId: Long,

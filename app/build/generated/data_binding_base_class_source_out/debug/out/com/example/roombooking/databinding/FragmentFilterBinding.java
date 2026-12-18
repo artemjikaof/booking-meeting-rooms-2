@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.viewbinding.ViewBinding;
@@ -12,6 +13,8 @@ import androidx.viewbinding.ViewBindings;
 import com.example.roombooking.R;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import java.lang.NullPointerException;
 import java.lang.Override;
 import java.lang.String;
@@ -27,13 +30,40 @@ public final class FragmentFilterBinding implements ViewBinding {
   public final MaterialButton btnReset;
 
   @NonNull
+  public final TextInputEditText etDateFrom;
+
+  @NonNull
+  public final TextInputEditText etDateTo;
+
+  @NonNull
+  public final TextInputEditText etQuery;
+
+  @NonNull
+  public final Spinner spinnerRoom;
+
+  @NonNull
+  public final TextInputLayout tilDateFrom;
+
+  @NonNull
+  public final TextInputLayout tilDateTo;
+
+  @NonNull
   public final MaterialToolbar toolbar;
 
   private FragmentFilterBinding(@NonNull LinearLayout rootView, @NonNull MaterialButton btnApply,
-      @NonNull MaterialButton btnReset, @NonNull MaterialToolbar toolbar) {
+      @NonNull MaterialButton btnReset, @NonNull TextInputEditText etDateFrom,
+      @NonNull TextInputEditText etDateTo, @NonNull TextInputEditText etQuery,
+      @NonNull Spinner spinnerRoom, @NonNull TextInputLayout tilDateFrom,
+      @NonNull TextInputLayout tilDateTo, @NonNull MaterialToolbar toolbar) {
     this.rootView = rootView;
     this.btnApply = btnApply;
     this.btnReset = btnReset;
+    this.etDateFrom = etDateFrom;
+    this.etDateTo = etDateTo;
+    this.etQuery = etQuery;
+    this.spinnerRoom = spinnerRoom;
+    this.tilDateFrom = tilDateFrom;
+    this.tilDateTo = tilDateTo;
     this.toolbar = toolbar;
   }
 
@@ -76,13 +106,50 @@ public final class FragmentFilterBinding implements ViewBinding {
         break missingId;
       }
 
+      id = R.id.et_date_from;
+      TextInputEditText etDateFrom = ViewBindings.findChildViewById(rootView, id);
+      if (etDateFrom == null) {
+        break missingId;
+      }
+
+      id = R.id.et_date_to;
+      TextInputEditText etDateTo = ViewBindings.findChildViewById(rootView, id);
+      if (etDateTo == null) {
+        break missingId;
+      }
+
+      id = R.id.et_query;
+      TextInputEditText etQuery = ViewBindings.findChildViewById(rootView, id);
+      if (etQuery == null) {
+        break missingId;
+      }
+
+      id = R.id.spinner_room;
+      Spinner spinnerRoom = ViewBindings.findChildViewById(rootView, id);
+      if (spinnerRoom == null) {
+        break missingId;
+      }
+
+      id = R.id.til_date_from;
+      TextInputLayout tilDateFrom = ViewBindings.findChildViewById(rootView, id);
+      if (tilDateFrom == null) {
+        break missingId;
+      }
+
+      id = R.id.til_date_to;
+      TextInputLayout tilDateTo = ViewBindings.findChildViewById(rootView, id);
+      if (tilDateTo == null) {
+        break missingId;
+      }
+
       id = R.id.toolbar;
       MaterialToolbar toolbar = ViewBindings.findChildViewById(rootView, id);
       if (toolbar == null) {
         break missingId;
       }
 
-      return new FragmentFilterBinding((LinearLayout) rootView, btnApply, btnReset, toolbar);
+      return new FragmentFilterBinding((LinearLayout) rootView, btnApply, btnReset, etDateFrom,
+          etDateTo, etQuery, spinnerRoom, tilDateFrom, tilDateTo, toolbar);
     }
     String missingId = rootView.getResources().getResourceName(id);
     throw new NullPointerException("Missing required view with ID: ".concat(missingId));

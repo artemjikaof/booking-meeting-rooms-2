@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
@@ -12,6 +13,7 @@ import androidx.viewbinding.ViewBinding;
 import androidx.viewbinding.ViewBindings;
 import com.example.roombooking.R;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
 import java.lang.NullPointerException;
@@ -23,10 +25,16 @@ public final class FragmentEventsListBinding implements ViewBinding {
   private final LinearLayout rootView;
 
   @NonNull
+  public final MaterialButton btnFilterReset;
+
+  @NonNull
   public final TextInputEditText etSearch;
 
   @NonNull
   public final FloatingActionButton fabAddEvent;
+
+  @NonNull
+  public final LinearLayout llFilterSummary;
 
   @NonNull
   public final RecyclerView rvEvents;
@@ -34,14 +42,26 @@ public final class FragmentEventsListBinding implements ViewBinding {
   @NonNull
   public final MaterialToolbar toolbar;
 
+  @NonNull
+  public final TextView tvEmpty;
+
+  @NonNull
+  public final TextView tvFilterSummary;
+
   private FragmentEventsListBinding(@NonNull LinearLayout rootView,
-      @NonNull TextInputEditText etSearch, @NonNull FloatingActionButton fabAddEvent,
-      @NonNull RecyclerView rvEvents, @NonNull MaterialToolbar toolbar) {
+      @NonNull MaterialButton btnFilterReset, @NonNull TextInputEditText etSearch,
+      @NonNull FloatingActionButton fabAddEvent, @NonNull LinearLayout llFilterSummary,
+      @NonNull RecyclerView rvEvents, @NonNull MaterialToolbar toolbar, @NonNull TextView tvEmpty,
+      @NonNull TextView tvFilterSummary) {
     this.rootView = rootView;
+    this.btnFilterReset = btnFilterReset;
     this.etSearch = etSearch;
     this.fabAddEvent = fabAddEvent;
+    this.llFilterSummary = llFilterSummary;
     this.rvEvents = rvEvents;
     this.toolbar = toolbar;
+    this.tvEmpty = tvEmpty;
+    this.tvFilterSummary = tvFilterSummary;
   }
 
   @Override
@@ -71,6 +91,12 @@ public final class FragmentEventsListBinding implements ViewBinding {
     // This is done to optimize the compiled bytecode for size and performance.
     int id;
     missingId: {
+      id = R.id.btn_filter_reset;
+      MaterialButton btnFilterReset = ViewBindings.findChildViewById(rootView, id);
+      if (btnFilterReset == null) {
+        break missingId;
+      }
+
       id = R.id.et_search;
       TextInputEditText etSearch = ViewBindings.findChildViewById(rootView, id);
       if (etSearch == null) {
@@ -80,6 +106,12 @@ public final class FragmentEventsListBinding implements ViewBinding {
       id = R.id.fab_add_event;
       FloatingActionButton fabAddEvent = ViewBindings.findChildViewById(rootView, id);
       if (fabAddEvent == null) {
+        break missingId;
+      }
+
+      id = R.id.ll_filter_summary;
+      LinearLayout llFilterSummary = ViewBindings.findChildViewById(rootView, id);
+      if (llFilterSummary == null) {
         break missingId;
       }
 
@@ -95,8 +127,20 @@ public final class FragmentEventsListBinding implements ViewBinding {
         break missingId;
       }
 
-      return new FragmentEventsListBinding((LinearLayout) rootView, etSearch, fabAddEvent, rvEvents,
-          toolbar);
+      id = R.id.tv_empty;
+      TextView tvEmpty = ViewBindings.findChildViewById(rootView, id);
+      if (tvEmpty == null) {
+        break missingId;
+      }
+
+      id = R.id.tv_filter_summary;
+      TextView tvFilterSummary = ViewBindings.findChildViewById(rootView, id);
+      if (tvFilterSummary == null) {
+        break missingId;
+      }
+
+      return new FragmentEventsListBinding((LinearLayout) rootView, btnFilterReset, etSearch,
+          fabAddEvent, llFilterSummary, rvEvents, toolbar, tvEmpty, tvFilterSummary);
     }
     String missingId = rootView.getResources().getResourceName(id);
     throw new NullPointerException("Missing required view with ID: ".concat(missingId));

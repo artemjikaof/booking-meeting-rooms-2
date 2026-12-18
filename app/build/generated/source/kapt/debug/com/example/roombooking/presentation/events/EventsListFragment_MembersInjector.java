@@ -23,23 +23,35 @@ import javax.inject.Provider;
 public final class EventsListFragment_MembersInjector implements MembersInjector<EventsListFragment> {
   private final Provider<EventRepository> eventRepositoryProvider;
 
-  public EventsListFragment_MembersInjector(Provider<EventRepository> eventRepositoryProvider) {
+  private final Provider<EventFilterHolder> filterHolderProvider;
+
+  public EventsListFragment_MembersInjector(Provider<EventRepository> eventRepositoryProvider,
+      Provider<EventFilterHolder> filterHolderProvider) {
     this.eventRepositoryProvider = eventRepositoryProvider;
+    this.filterHolderProvider = filterHolderProvider;
   }
 
   public static MembersInjector<EventsListFragment> create(
-      Provider<EventRepository> eventRepositoryProvider) {
-    return new EventsListFragment_MembersInjector(eventRepositoryProvider);
+      Provider<EventRepository> eventRepositoryProvider,
+      Provider<EventFilterHolder> filterHolderProvider) {
+    return new EventsListFragment_MembersInjector(eventRepositoryProvider, filterHolderProvider);
   }
 
   @Override
   public void injectMembers(EventsListFragment instance) {
     injectEventRepository(instance, eventRepositoryProvider.get());
+    injectFilterHolder(instance, filterHolderProvider.get());
   }
 
   @InjectedFieldSignature("com.example.roombooking.presentation.events.EventsListFragment.eventRepository")
   public static void injectEventRepository(EventsListFragment instance,
       EventRepository eventRepository) {
     instance.eventRepository = eventRepository;
+  }
+
+  @InjectedFieldSignature("com.example.roombooking.presentation.events.EventsListFragment.filterHolder")
+  public static void injectFilterHolder(EventsListFragment instance,
+      EventFilterHolder filterHolder) {
+    instance.filterHolder = filterHolder;
   }
 }

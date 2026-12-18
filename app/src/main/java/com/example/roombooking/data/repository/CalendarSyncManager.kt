@@ -1,9 +1,13 @@
 package com.example.roombooking.data.repository
 
+import android.Manifest
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
 import com.example.roombooking.domain.model.Event
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.LocalDate
@@ -33,6 +37,8 @@ class CalendarSyncManager @Inject constructor(
             put(CalendarContract.Events.EVENT_LOCATION, event.roomName)
             put(CalendarContract.Events.DESCRIPTION, event.description)
             put(CalendarContract.Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
+            // По ТЗ: статус доступности «Занято»
+            put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
         }
         val uri = cr.insert(CalendarContract.Events.CONTENT_URI, values)
         return uri?.lastPathSegment?.toLongOrNull()
@@ -45,6 +51,7 @@ class CalendarSyncManager @Inject constructor(
             put(CalendarContract.Events.DTEND, toMillis(event.dateEnd, event.timeEnd))
             put(CalendarContract.Events.EVENT_LOCATION, event.roomName)
             put(CalendarContract.Events.DESCRIPTION, event.description)
+            put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
         }
         val uri = CalendarContract.Events.CONTENT_URI.buildUpon()
             .appendPath(calendarEventId.toString()).build()
@@ -57,7 +64,41 @@ class CalendarSyncManager @Inject constructor(
         cr.delete(uri, null, null)
     }
 
-    fun readCalendarEvents(calendarId: Long, filterTags: List<String>): List<CalendarEventData> {
+    fun hasPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    /** Одно событие по id в системном календаре (null — нет такого или оно удалено). */
+    fun readEventById(eventId: Long): CalendarEventData? {
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.EVENT_LOCATION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DTEND
+        )
+        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+        cr.query(uri, projection, "deleted = 0", null, null)?.use {
+            if (it.moveToFirst()) {
+                return CalendarEventData(
+                    it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "",
+                    it.getString(3) ?: "", it.getLong(4), it.getLong(5)
+                )
+            }
+        }
+        return null
+    }
+
+    /**
+     * События календаря. Метки (#Бронирование…) нужны, чтобы не тянуть в приложение всё подряд,
+     * поэтому события, уже связанные с приложением (alwaysIncludeIds), берём независимо от меток.
+     */
+    fun readCalendarEvents(
+        calendarId: Long,
+        filterTags: List<String>,
+        alwaysIncludeIds: Set<Long> = emptySet()
+    ): List<CalendarEventData> {
         val result = mutableListOf<CalendarEventData>()
         val projection = arrayOf(
             CalendarContract.Events._ID,
@@ -69,7 +110,7 @@ class CalendarSyncManager @Inject constructor(
         )
         val cursor = cr.query(
             CalendarContract.Events.CONTENT_URI, projection,
-            "${CalendarContract.Events.CALENDAR_ID} = ?",
+            "${CalendarContract.Events.CALENDAR_ID} = ? AND deleted = 0",
             arrayOf(calendarId.toString()), null
         ) ?: return result
 
@@ -81,7 +122,7 @@ class CalendarSyncManager @Inject constructor(
                 val location = it.getString(3) ?: ""
                 val dtStart = it.getLong(4)
                 val dtEnd = it.getLong(5)
-                val matchesTag = filterTags.isEmpty() ||
+                val matchesTag = filterTags.isEmpty() || id in alwaysIncludeIds ||
                         filterTags.any { tag -> title.contains(tag) || description.contains(tag) }
                 if (matchesTag) result.add(CalendarEventData(id, title, description, location, dtStart, dtEnd))
             }
@@ -109,7 +150,10 @@ class CalendarSyncManager @Inject constructor(
 
 data class CalendarEventData(
     val id: Long, val title: String, val description: String,
-    val location: String, val dtStart: Long, val dtEnd: Long
+    val location: String, val dtStart: Long, val dtEnd: Long,
+    // Только для Яндекс Календаря: имя файла события (…/events-default/<ref>.ics).
+    // По нему событие можно изменить или удалить, не создавая дубль.
+    val ref: String? = null
 )
 
 data class DeviceCalendar(val id: Long, val displayName: String, val accountName: String)

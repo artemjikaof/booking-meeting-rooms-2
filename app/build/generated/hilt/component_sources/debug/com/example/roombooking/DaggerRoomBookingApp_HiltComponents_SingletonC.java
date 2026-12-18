@@ -32,6 +32,7 @@ import com.example.roombooking.di.NetworkModule_ProvideRetrofitFactory;
 import com.example.roombooking.di.NetworkModule_ProvideYandexAuthApiFactory;
 import com.example.roombooking.di.NetworkModule_ProvideYandexCalendarApiFactory;
 import com.example.roombooking.presentation.MainActivity;
+import com.example.roombooking.presentation.MainActivity_MembersInjector;
 import com.example.roombooking.presentation.calendar.CalendarFragment;
 import com.example.roombooking.presentation.calendar.CalendarViewModel;
 import com.example.roombooking.presentation.calendar.CalendarViewModel_HiltModules_KeyModule_ProvideFactory;
@@ -40,9 +41,11 @@ import com.example.roombooking.presentation.events.AddEditEventViewModel;
 import com.example.roombooking.presentation.events.AddEditEventViewModel_HiltModules_KeyModule_ProvideFactory;
 import com.example.roombooking.presentation.events.EventDetailFragment;
 import com.example.roombooking.presentation.events.EventDetailFragment_MembersInjector;
+import com.example.roombooking.presentation.events.EventFilterHolder;
 import com.example.roombooking.presentation.events.EventsListFragment;
 import com.example.roombooking.presentation.events.EventsListFragment_MembersInjector;
 import com.example.roombooking.presentation.events.FilterFragment;
+import com.example.roombooking.presentation.events.FilterFragment_MembersInjector;
 import com.example.roombooking.presentation.rooms.AddEditRoomFragment;
 import com.example.roombooking.presentation.rooms.RoomDetailFragment;
 import com.example.roombooking.presentation.rooms.RoomsFragment;
@@ -381,6 +384,7 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
 
     @Override
     public void injectFilterFragment(FilterFragment filterFragment) {
+      injectFilterFragment2(filterFragment);
     }
 
     @Override
@@ -418,6 +422,14 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
     @CanIgnoreReturnValue
     private EventsListFragment injectEventsListFragment2(EventsListFragment instance) {
       EventsListFragment_MembersInjector.injectEventRepository(instance, singletonCImpl.eventRepositoryProvider.get());
+      EventsListFragment_MembersInjector.injectFilterHolder(instance, singletonCImpl.eventFilterHolderProvider.get());
+      return instance;
+    }
+
+    @CanIgnoreReturnValue
+    private FilterFragment injectFilterFragment2(FilterFragment instance) {
+      FilterFragment_MembersInjector.injectFilterHolder(instance, singletonCImpl.eventFilterHolderProvider.get());
+      FilterFragment_MembersInjector.injectRoomRepository(instance, singletonCImpl.roomRepositoryProvider.get());
       return instance;
     }
   }
@@ -458,6 +470,7 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
 
     @Override
     public void injectMainActivity(MainActivity mainActivity) {
+      injectMainActivity2(mainActivity);
     }
 
     @Override
@@ -483,6 +496,13 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
     @Override
     public ViewComponentBuilder viewComponentBuilder() {
       return new ViewCBuilder(singletonCImpl, activityRetainedCImpl, activityCImpl);
+    }
+
+    @CanIgnoreReturnValue
+    private MainActivity injectMainActivity2(MainActivity instance) {
+      MainActivity_MembersInjector.injectEventRepository(instance, singletonCImpl.eventRepositoryProvider.get());
+      MainActivity_MembersInjector.injectSyncPrefs(instance, singletonCImpl.syncPreferencesProvider.get());
+      return instance;
     }
   }
 
@@ -667,6 +687,8 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
 
     private Provider<CalendarSyncWorker_AssistedFactory> calendarSyncWorker_AssistedFactoryProvider;
 
+    private Provider<EventFilterHolder> eventFilterHolderProvider;
+
     private Provider<RoomRepository> roomRepositoryProvider;
 
     private SingletonCImpl(ApplicationContextModule applicationContextModuleParam) {
@@ -706,7 +728,8 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
       this.yandexCalendarRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<YandexCalendarRepository>(singletonCImpl, 5));
       this.eventRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<EventRepository>(singletonCImpl, 1));
       this.calendarSyncWorker_AssistedFactoryProvider = SingleCheck.provider(new SwitchingProvider<CalendarSyncWorker_AssistedFactory>(singletonCImpl, 0));
-      this.roomRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<RoomRepository>(singletonCImpl, 12));
+      this.eventFilterHolderProvider = DoubleCheck.provider(new SwitchingProvider<EventFilterHolder>(singletonCImpl, 12));
+      this.roomRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<RoomRepository>(singletonCImpl, 13));
     }
 
     @Override
@@ -806,7 +829,10 @@ public final class DaggerRoomBookingApp_HiltComponents_SingletonC {
           case 11: // com.example.roombooking.data.local.TokenManager 
           return (T) new TokenManager(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 12: // com.example.roombooking.data.repository.RoomRepository 
+          case 12: // com.example.roombooking.presentation.events.EventFilterHolder 
+          return (T) new EventFilterHolder();
+
+          case 13: // com.example.roombooking.data.repository.RoomRepository 
           return (T) new RoomRepository(singletonCImpl.roomDao());
 
           default: throw new AssertionError(id);

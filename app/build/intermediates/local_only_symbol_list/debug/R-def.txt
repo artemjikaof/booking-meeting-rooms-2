@@ -31,6 +31,7 @@ drawable ic_arrow_back
 drawable ic_arrow_next
 drawable ic_bottom_sheet_handle
 drawable ic_calendar
+drawable ic_close
 drawable ic_filter
 drawable ic_list
 drawable ic_room
@@ -41,6 +42,7 @@ id action_calendar_to_filterEvents
 id action_eventDetail_to_editEvent
 id action_eventsList_to_addEvent
 id action_eventsList_to_eventDetail
+id action_filter
 id action_rooms_to_addRoom
 id action_rooms_to_roomDetail
 id addEditEventFragment
@@ -54,6 +56,7 @@ id btn_date_end
 id btn_date_start
 id btn_delete
 id btn_edit
+id btn_filter_reset
 id btn_next_day
 id btn_next_month
 id btn_prev_day
@@ -73,10 +76,13 @@ id container_hours
 id container_month_week
 id empty_state
 id et_capacity
+id et_date_from
+id et_date_to
 id et_description
 id et_filter_tags
 id et_name
 id et_participants
+id et_query
 id et_search
 id et_title
 id eventDetailFragment
@@ -90,6 +96,7 @@ id layout_day_schedule
 id layout_day_title_nav
 id layout_nav_month
 id layout_short
+id ll_filter_summary
 id nav_graph
 id nav_host_fragment
 id roomDetailFragment
@@ -104,6 +111,8 @@ id switch_sync_calendar
 id tab_day
 id tab_month
 id tab_week
+id til_date_from
+id til_date_to
 id toggle_group_view
 id toolbar
 id tv_app_password_hint
@@ -113,11 +122,13 @@ id tv_date
 id tv_day
 id tv_day_view_title
 id tv_description
+id tv_empty
 id tv_event_room
 id tv_event_room_short
 id tv_event_title
 id tv_event_title_short
 id tv_events_header
+id tv_filter_summary
 id tv_hour
 id tv_last_sync
 id tv_month_title
@@ -151,6 +162,7 @@ layout item_hour
 layout item_room
 menu bottom_nav_menu
 menu menu_calendar
+menu menu_events_list
 navigation nav_graph
 string add_event
 string add_room

@@ -3071,6 +3071,7 @@ drawable ic_call_decline
 drawable ic_call_decline_low
 drawable ic_clear_black_24
 drawable ic_clock_black_24dp
+drawable ic_close
 drawable ic_filter
 drawable ic_keyboard_black_24dp
 drawable ic_list
@@ -3226,6 +3227,7 @@ id action_divider
 id action_eventDetail_to_editEvent
 id action_eventsList_to_addEvent
 id action_eventsList_to_eventDetail
+id action_filter
 id action_image
 id action_menu_divider
 id action_menu_presenter
@@ -3277,6 +3279,7 @@ id btn_date_end
 id btn_date_start
 id btn_delete
 id btn_edit
+id btn_filter_reset
 id btn_next_day
 id btn_next_month
 id btn_prev_day
@@ -3377,10 +3380,13 @@ id endToStart
 id enterAlways
 id enterAlwaysCollapsed
 id et_capacity
+id et_date_from
+id et_date_to
 id et_description
 id et_filter_tags
 id et_name
 id et_participants
+id et_query
 id et_search
 id et_title
 id eventDetailFragment
@@ -3456,6 +3462,7 @@ id line3
 id linear
 id listMode
 id list_item
+id ll_filter_summary
 id locale
 id ltr
 id m3_side_sheet
@@ -3694,6 +3701,8 @@ id textinput_helper_text
 id textinput_placeholder
 id textinput_prefix_text
 id textinput_suffix_text
+id til_date_from
+id til_date_to
 id time
 id title
 id titleDividerNoCustom
@@ -3719,11 +3728,13 @@ id tv_date
 id tv_day
 id tv_day_view_title
 id tv_description
+id tv_empty
 id tv_event_room
 id tv_event_room_short
 id tv_event_title
 id tv_event_title_short
 id tv_events_header
+id tv_filter_summary
 id tv_hour
 id tv_last_sync
 id tv_month_title
@@ -3974,6 +3985,7 @@ layout select_dialog_singlechoice_material
 layout support_simple_spinner_dropdown_item
 menu bottom_nav_menu
 menu menu_calendar
+menu menu_events_list
 navigation nav_graph
 plurals mtrl_badge_content_description
 string abc_action_bar_home_description

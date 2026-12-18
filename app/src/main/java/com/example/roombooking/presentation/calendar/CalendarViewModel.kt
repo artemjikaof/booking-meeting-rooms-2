@@ -30,7 +30,14 @@ class CalendarViewModel @Inject constructor(
         _yandexEvents,
         _selectedDate
     ) { localEvents, yandexEvents, selectedDate ->
-        val filteredYandex = yandexEvents.filter { it.dateStart == selectedDate.toString() }
+        // Событие из Яндекса, уже импортированное в базу, показываем один раз — в редактируемом виде
+        val localYandexIds = localEvents.mapNotNull { it.yandexEventId }.toSet()
+        val localKeys = localEvents.map { Triple(it.title, it.timeStart, it.timeEnd) }.toSet()
+        val filteredYandex = yandexEvents.filter { y ->
+            y.dateStart == selectedDate.toString() &&
+                    y.yandexEventId?.let { it in localYandexIds } != true &&
+                    Triple(y.title.removePrefix("[Яндекс] "), y.timeStart, y.timeEnd) !in localKeys
+        }
         (localEvents + filteredYandex).sortedBy { it.timeStart }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
@@ -90,6 +97,7 @@ class CalendarViewModel @Inject constructor(
                 roomId = -1,
                 roomName = data.location.ifBlank { "Яндекс Календарь" },
                 description = data.description,
+                yandexEventId = data.ref ?: data.id.toString(),
                 fromDeviceCalendar = true
             )
         } catch (e: Exception) {

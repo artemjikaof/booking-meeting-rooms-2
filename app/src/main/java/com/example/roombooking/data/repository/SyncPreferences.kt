@@ -46,4 +46,22 @@ class SyncPreferences @Inject constructor(
     var yandexLogin: String?
         get() = prefs.getString("yandex_login", null)
         set(value) = prefs.edit().putString("yandex_login", value).apply()
+
+    // Первый запуск: пояснение и запрос доступа к календарю показываем один раз
+    var permissionRequested: Boolean
+        get() = prefs.getBoolean("calendar_permission_requested", false)
+        set(value) = prefs.edit().putBoolean("calendar_permission_requested", value).apply()
+
+    // Снимок события на момент последней синхронизации с системным календарём.
+    // По нему видно, где событие менялось: в приложении, в календаре или в обоих местах.
+    fun getSyncBase(eventId: Long): EventContent? =
+        EventContent.parse(prefs.getString("sync_base_$eventId", null))
+
+    fun setSyncBase(eventId: Long, content: EventContent) {
+        prefs.edit().putString("sync_base_$eventId", content.serialize()).apply()
+    }
+
+    fun clearSyncBase(eventId: Long) {
+        prefs.edit().remove("sync_base_$eventId").apply()
+    }
 }
