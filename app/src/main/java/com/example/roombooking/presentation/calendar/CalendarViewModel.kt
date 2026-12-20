@@ -32,10 +32,12 @@ class CalendarViewModel @Inject constructor(
     ) { localEvents, yandexEvents, selectedDate ->
         // Событие из Яндекса, уже импортированное в базу, показываем один раз — в редактируемом виде
         val localYandexIds = localEvents.mapNotNull { it.yandexEventId }.toSet()
+        val localYandexUids = localEvents.mapNotNull { it.yandexUid }.toSet()
         val localKeys = localEvents.map { Triple(it.title, it.timeStart, it.timeEnd) }.toSet()
         val filteredYandex = yandexEvents.filter { y ->
             y.dateStart == selectedDate.toString() &&
                     y.yandexEventId?.let { it in localYandexIds } != true &&
+                    y.yandexUid?.let { it in localYandexUids } != true &&
                     Triple(y.title.removePrefix("[Яндекс] "), y.timeStart, y.timeEnd) !in localKeys
         }
         (localEvents + filteredYandex).sortedBy { it.timeStart }
@@ -98,6 +100,7 @@ class CalendarViewModel @Inject constructor(
                 roomName = data.location.ifBlank { "Яндекс Календарь" },
                 description = data.description,
                 yandexEventId = data.ref ?: data.id.toString(),
+                yandexUid = data.uid,
                 fromDeviceCalendar = true
             )
         } catch (e: Exception) {

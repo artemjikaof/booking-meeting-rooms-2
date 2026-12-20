@@ -37,6 +37,7 @@ fun EventEntity.toDomain() = Event(
     syncToDeviceCalendar = syncToDeviceCalendar,
     deviceCalendarEventId = deviceCalendarEventId,
     yandexEventId = yandexEventId,
+    yandexUid = yandexUid,
     fromDeviceCalendar = fromDeviceCalendar,
     lastModifiedInApp = lastModifiedInApp,
     lastModifiedInCalendar = lastModifiedInCalendar
@@ -49,6 +50,7 @@ fun Event.toEntity() = EventEntity(
     syncToDeviceCalendar = syncToDeviceCalendar,
     deviceCalendarEventId = deviceCalendarEventId,
     yandexEventId = yandexEventId,
+    yandexUid = yandexUid,
     fromDeviceCalendar = fromDeviceCalendar,
     lastModifiedInApp = lastModifiedInApp,
     lastModifiedInCalendar = lastModifiedInCalendar
@@ -150,18 +152,7 @@ class EventRepository @Inject constructor(
 
         if (yandexRepository.isAuthorized()) {
             try {
-                val yandexId = yandexRepository.syncBookingToYandex(
-                    summary = event.title,
-                    description = event.description,
-                    start = "${event.dateStart}T${event.timeStart}:00+03:00",
-                    end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
-                    location = event.roomName ?: "",
-                    externalId = id.toString(),
-                    participants = event.participants
-                ).getOrNull()
-                if (yandexId != null) {
-                    eventDao.updateEvent(eventDao.getEventById(id)!!.copy(yandexEventId = yandexId))
-                }
+                eventDao.getEventById(id)?.let { pushNewToYandex(it) }
             } catch (e: Exception) {
                 android.util.Log.e("EventRepo", "Yandex sync failed during insert", e)
             }
@@ -183,16 +174,7 @@ class EventRepository @Inject constructor(
 
         if (yandexRepository.isAuthorized() && event.yandexEventId != null) {
             try {
-                yandexRepository.updateYandexEvent(
-                    yandexEventId = event.yandexEventId,
-                    summary = event.title,
-                    description = event.description,
-                    start = "${event.dateStart}T${event.timeStart}:00+03:00",
-                    end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
-                    location = event.roomName ?: "",
-                    externalId = event.id.toString(),
-                    participants = event.participants
-                )
+                pushUpdateToYandex(event.toEntity())
             } catch (e: Exception) {
                 android.util.Log.e("EventRepo", "Yandex update failed: ${e.message}")
             }
@@ -202,6 +184,7 @@ class EventRepository @Inject constructor(
     suspend fun deleteEvent(event: Event) {
         eventDao.deleteEvent(event.toEntity())
         prefs.clearSyncBase(event.id)
+        prefs.clearYandexBase(event.id)
 
         if (event.deviceCalendarEventId != null && prefs.syncEnabled) {
             try {
@@ -303,78 +286,7 @@ class EventRepository @Inject constructor(
         // ── Яндекс Календарь — независимо от syncEnabled ────────────────────
         if (includeYandex && yandexRepository.isAuthorized()) {
             try {
-                android.util.Log.d("EventRepo", "Fetching Yandex events...")
-                val yandexResult: Result<List<CalendarEventData>> = yandexRepository.getYandexEvents()
-
-                yandexResult.onFailure { e: Throwable ->
-                    android.util.Log.e("EventRepo", "Yandex fetch failed: ${e.message}")
-                }
-
-                yandexResult.onSuccess { yEvents: List<CalendarEventData> ->
-                    android.util.Log.d("EventRepo", "Yandex events: ${yEvents.size}")
-                    val allLocal: List<EventEntity> = eventDao.getAllEventsSync()
-
-                    // Импортируем из Яндекса в приложение
-                    for (yEvent in yEvents) {
-                        val yIdStr: String = yEvent.id.toString()
-                        // Основной ключ — имя файла события в Яндексе (ref). Хэш UID — для событий,
-                        // импортированных раньше. Так событие, созданное в приложении, не вернётся дублем.
-                        val yKey: String = yEvent.ref ?: yIdStr
-                        val existing: EventEntity? =
-                            allLocal.find { it.yandexEventId == yKey } ?: allLocal.find { it.yandexEventId == yIdStr }
-
-                        if (existing == null) {
-                            val startLocal2 = Instant.ofEpochMilli(yEvent.dtStart).atZone(zone).toLocalDateTime()
-                            val endLocal2 = Instant.ofEpochMilli(yEvent.dtEnd).atZone(zone).toLocalDateTime()
-                            val (roomId, roomName) = resolveRoomByName(yEvent.location)
-
-                            eventDao.insertEvent(EventEntity(
-                                title = yEvent.title,
-                                dateStart = startLocal2.toLocalDate().toString(),
-                                dateEnd = endLocal2.toLocalDate().toString(),
-                                timeStart = startLocal2.toLocalTime().toString().substring(0, 5),
-                                timeEnd = endLocal2.toLocalTime().toString().substring(0, 5),
-                                roomId = roomId,
-                                roomName = roomName,
-                                description = yEvent.description,
-                                yandexEventId = yKey,
-                                fromDeviceCalendar = false
-                            ))
-                            android.util.Log.d("EventRepo", "Inserted from Yandex: '${yEvent.title}', room='$roomName'")
-                        } else if (existing.yandexEventId != yKey) {
-                            // Импортировано по хэшу UID — переходим на имя файла, чтобы правка и удаление
-                            // попадали в нужное событие Яндекса
-                            eventDao.updateEvent(existing.copy(yandexEventId = yKey))
-                        }
-                    }
-
-                    // Пушим в Яндекс события из приложения без yandexEventId
-                    val toPush: List<EventEntity> = allLocal.filter { e: EventEntity ->
-                        e.yandexEventId == null && !e.fromDeviceCalendar && e.title.isNotBlank()
-                    }
-                    android.util.Log.d("EventRepo", "Events to push to Yandex: ${toPush.size}")
-
-                    for (event: EventEntity in toPush) {
-                        try {
-                            val yId: String? = yandexRepository.syncBookingToYandex(
-                                summary = event.title,
-                                description = event.description,
-                                start = "${event.dateStart}T${event.timeStart}:00+03:00",
-                                end = "${event.dateEnd}T${event.timeEnd}:00+03:00",
-                                location = event.roomName ?: "",
-                                externalId = event.id.toString(),
-                                participants = event.participants
-                            ).getOrNull()
-
-                            if (yId != null) {
-                                eventDao.updateEvent(event.copy(yandexEventId = yId))
-                                android.util.Log.d("EventRepo", "Pushed to Yandex: '${event.title}'")
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.e("EventRepo", "Push failed '${event.title}': ${e.message}")
-                        }
-                    }
-                }
+                syncYandex(zone)
             } catch (e: Exception) {
                 android.util.Log.e("EventRepo", "Yandex sync block failed", e)
             }
@@ -385,6 +297,211 @@ class EventRepository @Inject constructor(
         prefs.lastSyncTime = System.currentTimeMillis()
         android.util.Log.d("EventRepo", "=== SYNC END, conflicts=${conflicts.size} ===")
         return conflicts
+    }
+
+    // ─── Синхронизация с Яндекс Календарём ────────────────────────────────
+
+    private fun instantOf(date: String, time: String) =
+        LocalDateTime.parse("${date}T$time").atZone(ZoneId.systemDefault()).toInstant()
+
+    private fun yandexData(row: EventEntity) = YandexEventData(
+        summary = row.title,
+        description = row.description,
+        location = row.roomName,
+        participants = row.participants,
+        start = instantOf(row.dateStart, row.timeStart),
+        end = instantOf(row.dateEnd, row.timeEnd)
+    )
+
+    /** Создаёт событие в Яндексе и запоминает его адрес и UID. */
+    private suspend fun pushNewToYandex(row: EventEntity) {
+        val res = yandexRepository.createEvent(yandexData(row)).getOrNull()
+        if (res == null) {
+            android.util.Log.w("EventRepo", "Push to Yandex failed: '${row.title}'")
+            return
+        }
+        val linked = row.copy(yandexEventId = res.ref, yandexUid = res.uid)
+        eventDao.updateEvent(linked)
+        prefs.setYandexBase(row.id, YandexContent.of(linked, yandexRepository.ownerEmail()))
+        android.util.Log.d("EventRepo", "Pushed to Yandex: '${row.title}'")
+    }
+
+    /** Отправляет правку в то же событие Яндекса (тот же файл и UID). true — получилось. */
+    private suspend fun pushUpdateToYandex(row: EventEntity): Boolean {
+        val ref = row.yandexEventId ?: return false
+        val res = yandexRepository.updateEvent(ref, row.yandexUid, yandexData(row))
+        val ok = res.getOrNull()
+        if (ok == null) {
+            android.util.Log.w("EventRepo", "Yandex update failed: ${res.exceptionOrNull()?.message}")
+            return false
+        }
+        var current = row
+        if (ok.ref != row.yandexEventId || ok.uid != row.yandexUid) {
+            current = row.copy(yandexEventId = ok.ref, yandexUid = ok.uid)
+            eventDao.updateEvent(current)
+        }
+        prefs.setYandexBase(row.id, YandexContent.of(current, yandexRepository.ownerEmail()))
+        return true
+    }
+
+    private val ownUidPattern = Regex("^event-(\\d+)@roombooking$")
+
+    /**
+     * Ищет в приложении событие, соответствующее событию из Яндекса. UID не меняется при правках,
+     * поэтому он главный; имя файла и хэш UID (старые записи) — запасные ключи.
+     */
+    private fun findLocalFor(r: CalendarEventData, rows: List<EventEntity>, zone: ZoneId, owner: String?): EventEntity? {
+        r.uid?.let { uid -> rows.find { it.yandexUid == uid }?.let { return it } }
+        r.ref?.let { ref -> rows.find { it.yandexEventId == ref }?.let { return it } }
+        rows.find { it.yandexEventId == r.id.toString() }?.let { return it }
+        // Событие, созданное приложением, у которого потерялась связь (раньше её обнуляла любая правка)
+        val ownId = r.uid?.let { ownUidPattern.matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
+        if (ownId != null) {
+            val start = YandexContent.of(r, zone, owner).start
+            rows.find { it.id == ownId && it.yandexEventId == null &&
+                    (it.title == r.title || "${it.dateStart}T${it.timeStart}" == start) }?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun insertFromYandex(r: CalendarEventData, zone: ZoneId, owner: String?): Long {
+        val start = Instant.ofEpochMilli(r.dtStart).atZone(zone).toLocalDateTime()
+        val end = Instant.ofEpochMilli(r.dtEnd).atZone(zone).toLocalDateTime()
+        val (desc, line) = Ics.splitDescription(r.description)
+        val participants = Ics.participantsText(Ics.remoteParticipants(r.attendees, line), owner)
+        val (roomId, roomName) = resolveRoomByName(r.location)
+        val id = eventDao.insertEvent(EventEntity(
+            title = r.title,
+            dateStart = start.toLocalDate().toString(),
+            dateEnd = end.toLocalDate().toString(),
+            timeStart = start.format(HH_MM),
+            timeEnd = end.format(HH_MM),
+            roomId = roomId,
+            roomName = roomName,
+            description = desc,
+            participants = participants,
+            yandexEventId = r.ref ?: r.id.toString(),
+            yandexUid = r.uid,
+            fromDeviceCalendar = false
+        ))
+        prefs.setYandexBase(id, YandexContent.of(r, zone, owner))
+        android.util.Log.d("EventRepo", "Inserted from Yandex: '${r.title}', room='$roomName'")
+        return id
+    }
+
+    /** Записывает в приложение результат слияния (то, что пришло из Яндекса). */
+    private suspend fun applyYandexContent(row: EventEntity, m: YandexContent, r: CalendarEventData, owner: String?): EventEntity {
+        val start = LocalDateTime.parse(m.start)
+        val end = LocalDateTime.parse(m.end)
+        val (roomId, roomName) =
+            if (m.location == row.roomName.trim()) Pair(row.roomId, row.roomName)
+            else resolveRoomByName(m.location)
+        val participants =
+            if (m.participantsKey != YandexContent.of(row, owner).participantsKey) {
+                Ics.participantsText(Ics.remoteParticipants(r.attendees, Ics.splitDescription(r.description).second), owner)
+            } else row.participants
+        val updated = row.copy(
+            title = m.title,
+            dateStart = start.toLocalDate().toString(),
+            timeStart = start.format(HH_MM),
+            dateEnd = end.toLocalDate().toString(),
+            timeEnd = end.format(HH_MM),
+            roomId = roomId,
+            roomName = roomName,
+            description = m.description,
+            participants = participants,
+            lastModifiedInApp = System.currentTimeMillis()
+        )
+        eventDao.updateEvent(updated)
+        return updated
+    }
+
+    /** Событие есть и там, и там: берём правки с обеих сторон, копию не создаём. */
+    private suspend fun reconcileWithYandex(found: EventEntity, r: CalendarEventData, zone: ZoneId, owner: String?) {
+        var row = found
+        // Адрес или UID могли измениться на стороне Яндекса — обновляем связь
+        val ref = r.ref ?: row.yandexEventId
+        val uid = r.uid ?: row.yandexUid
+        if (row.yandexEventId != ref || row.yandexUid != uid) {
+            row = row.copy(yandexEventId = ref, yandexUid = uid)
+            eventDao.updateEvent(row)
+        }
+
+        val appContent = YandexContent.of(row, owner)
+        val remoteContent = YandexContent.of(r, zone, owner)
+        val merged = mergeYandex(appContent, remoteContent, prefs.getYandexBase(row.id))
+
+        if (merged != appContent) row = applyYandexContent(row, merged, r, owner)
+        if (merged != remoteContent) {
+            if (!pushUpdateToYandex(row)) {
+                // Не вышло — запомним, что в Яндексе осталось, и повторим при следующей синхронизации
+                prefs.setYandexBase(row.id, remoteContent)
+                return
+            }
+        }
+        prefs.setYandexBase(row.id, merged)
+    }
+
+    /** Двойники, оставшиеся от прошлых версий: запись без пары в Яндексе, но с тем же событием рядом. */
+    private suspend fun removeDuplicateTwins(handled: Set<Long>) {
+        val rows = eventDao.getAllEventsSync()
+        val keepers = rows.filter { it.id in handled }
+        for (u in rows) {
+            if (u.id in handled || u.yandexEventId == null) continue
+            val hasTwin = keepers.any {
+                it.title == u.title && it.dateStart == u.dateStart &&
+                        it.timeStart == u.timeStart && it.timeEnd == u.timeEnd
+            }
+            if (hasTwin) {
+                android.util.Log.w("EventRepo", "Removing duplicate of Yandex event: '${u.title}' (id=${u.id})")
+                eventDao.deleteEvent(u)
+                prefs.clearYandexBase(u.id)
+                prefs.clearSyncBase(u.id)
+            }
+        }
+    }
+
+    private suspend fun syncYandex(zone: ZoneId) {
+        val owner = yandexRepository.ownerEmail()
+        val remote: List<CalendarEventData> = yandexRepository.getYandexEvents().getOrElse { e ->
+            android.util.Log.e("EventRepo", "Yandex fetch failed: ${e.message}")
+            return
+        }
+        android.util.Log.d("EventRepo", "Yandex events: ${remote.size}")
+
+        // Мусор прошлых версий: события с датой 1601 года
+        val bogus = eventDao.deleteBogusImported()
+        if (bogus > 0) android.util.Log.w("EventRepo", "Removed $bogus broken events (year 1601)")
+
+        val rows = eventDao.getAllEventsSync().toMutableList()
+        val handled = mutableSetOf<Long>()
+
+        for (r in remote) {
+            val row = findLocalFor(r, rows, zone, owner)
+            if (row == null) {
+                val id = insertFromYandex(r, zone, owner)
+                handled += id
+                eventDao.getEventById(id)?.let { rows += it }
+            } else {
+                handled += row.id
+                reconcileWithYandex(row, r, zone, owner)
+            }
+        }
+
+        removeDuplicateTwins(handled)
+
+        // События из приложения, которых ещё нет в Яндексе
+        val toPush = eventDao.getAllEventsSync().filter {
+            it.yandexEventId == null && !it.fromDeviceCalendar && it.title.isNotBlank() && it.dateStart >= "1971"
+        }
+        android.util.Log.d("EventRepo", "Events to push to Yandex: ${toPush.size}")
+        for (row in toPush) {
+            try {
+                pushNewToYandex(row)
+            } catch (e: Exception) {
+                android.util.Log.e("EventRepo", "Push failed '${row.title}': ${e.message}")
+            }
+        }
     }
 
     // ─── Конфликты синхронизации ──────────────────────────────────────────

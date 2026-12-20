@@ -22,6 +22,7 @@ data class Event(
     val syncToDeviceCalendar: Boolean = false,
     val deviceCalendarEventId: Long? = null,
     val yandexEventId: String? = null,
+    val yandexUid: String? = null,
     val fromDeviceCalendar: Boolean = false,
     val lastModifiedInApp: Long = System.currentTimeMillis(),
     val lastModifiedInCalendar: Long? = null

@@ -9,6 +9,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -16,6 +17,19 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Данные события для записи в Яндекс Календарь. */
+data class YandexEventData(
+    val summary: String,
+    val description: String,
+    val location: String,
+    val participants: String,
+    val start: Instant,
+    val end: Instant
+)
+
+/** Адрес и UID события в Яндексе — по ним оно находится при правке, удалении и импорте. */
+data class YandexRef(val ref: String, val uid: String)
 
 @Singleton
 class YandexCalendarRepository @Inject constructor(
@@ -95,6 +109,12 @@ class YandexCalendarRepository @Inject constructor(
         return "Basic $credentials"
     }
 
+    /** E-mail владельца календаря: он же организатор событий. */
+    fun ownerEmail(): String? = Ics.ownerEmailFor(syncPrefs.yandexLogin ?: tokenManager.getUserLogin())
+
+    private fun resourceUrl(login: String, ref: String) =
+        "https://caldav.yandex.ru/calendars/$login/events-default/$ref.ics"
+
     // ─── Чтение событий из Яндекс Календаря ───────────────────────────────
 
     suspend fun getYandexEvents(): Result<List<CalendarEventData>> {
@@ -158,87 +178,119 @@ class YandexCalendarRepository @Inject constructor(
 
     // ─── Запись события в Яндекс Календарь ────────────────────────────────
 
-    suspend fun syncBookingToYandex(
-        summary: String,
-        description: String?,
-        start: String,
-        end: String,
-        location: String,
-        externalId: String,
-        participants: String = "",
-        uid: String? = null
-    ): Result<String> {
+    private fun buildNewIcs(uid: String, data: YandexEventData): String {
+        val p = Ics.parseParticipants(data.participants)
+        return Ics.buildNew(
+            uid,
+            IcsDraft(
+                summary = data.summary,
+                // Имена без e-mail пригласить нельзя — они остаются строкой «Участники: …» в описании
+                description = Ics.composeDescription(data.description, p.names),
+                location = data.location,
+                start = data.start,
+                end = data.end,
+                attendees = p.attendees,
+                ownerEmail = ownerEmail()
+            )
+        )
+    }
+
+    private fun put(login: String, password: String, ref: String, ics: String): Result<Unit> {
+        val request = Request.Builder()
+            .url(resourceUrl(login, ref))
+            .put(ics.toRequestBody("text/calendar; charset=utf-8".toMediaTypeOrNull()))
+            .header("Authorization", basicAuthHeader(login, password))
+            .build()
+        return httpClient.newCall(request).execute().use { r ->
+            if (r.code in 200..299) Result.success(Unit)
+            else Result.failure(Exception("CalDAV PUT failed: ${r.code}"))
+        }
+    }
+
+    private sealed class GetResult {
+        class Found(val body: String) : GetResult()
+        object NotFound : GetResult()
+        class Failed(val reason: String) : GetResult()
+    }
+
+    private fun httpGet(login: String, password: String, ref: String): GetResult {
+        val request = Request.Builder()
+            .url(resourceUrl(login, ref))
+            .get()
+            .header("Authorization", basicAuthHeader(login, password))
+            .build()
+        return httpClient.newCall(request).execute().use { r ->
+            when {
+                r.code in 200..299 -> GetResult.Found(r.body?.string().orEmpty())
+                r.code == 404 -> GetResult.NotFound
+                else -> GetResult.Failed("HTTP ${r.code}")
+            }
+        }
+    }
+
+    /** Создаёт новое событие. Имя файла — случайное, чтобы не затереть чужое событие. */
+    suspend fun createEvent(
+        data: YandexEventData,
+        ref: String = java.util.UUID.randomUUID().toString()
+    ): Result<YandexRef> {
         val login = syncPrefs.yandexLogin ?: tokenManager.getUserLogin()
         ?: return Result.failure(Exception("Не авторизован"))
         val appPassword = syncPrefs.yandexAppPassword
             ?: return Result.failure(Exception("Пароль приложения не задан"))
-
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val url = "https://caldav.yandex.ru/calendars/$login/events-default/$externalId.ics"
-                android.util.Log.d("YandexRepo", "CalDAV PUT: $url")
-
-                val ics = generateIcs(summary, description, start, end, location, externalId, participants, uid)
-
-                val request = Request.Builder()
-                    .url(url)
-                    .put(ics.toRequestBody("text/calendar; charset=utf-8".toMediaTypeOrNull()))
-                    .header("Authorization", basicAuthHeader(login, appPassword))
-                    .build()
-
-                val response = httpClient.newCall(request).execute()
-                val responseCode = response.code
-                response.body?.close()
-
-                if (responseCode in 200..299 || responseCode == 201) {
-                    android.util.Log.i("YandexRepo", "Synced event $externalId to Yandex")
-                    Result.success(externalId)
-                } else {
-                    Result.failure(Exception("CalDAV PUT failed: $responseCode"))
-                }
+                val uid = "event-$ref@roombooking"
+                put(login, appPassword, ref, buildNewIcs(uid, data)).map { YandexRef(ref, uid) }
             } catch (e: Exception) {
-                android.util.Log.e("YandexRepo", "syncBookingToYandex failed", e)
+                android.util.Log.e("YandexRepo", "createEvent failed", e)
                 Result.failure(e)
             }
         }
     }
 
-    // ─── Обновление / удаление ─────────────────────────────────────────────
-
-    suspend fun updateYandexEvent(
-        yandexEventId: String, summary: String, description: String?,
-        start: String, end: String, location: String, externalId: String,
-        participants: String = ""
-    ): Result<Unit> {
-        // Правим то же событие: тот же файл (yandexEventId) и тот же UID.
-        // Иначе для события, пришедшего из Яндекса, в календаре появлялся бы дубль.
-        val uid = fetchUid(yandexEventId)
-        return syncBookingToYandex(
-            summary, description, start, end, location,
-            externalId = yandexEventId, participants = participants, uid = uid
-        ).map {}
-    }
-
-    /** UID существующего события в Яндексе (null — не удалось прочитать). */
-    private suspend fun fetchUid(resourceName: String): String? {
-        val login = syncPrefs.yandexLogin ?: tokenManager.getUserLogin() ?: return null
-        val appPassword = syncPrefs.yandexAppPassword ?: return null
+    /**
+     * Правит существующее событие: читаем файл из Яндекса и меняем в нём только поля приложения.
+     * UID, организатор, уже добавленные участники, напоминания и повторения остаются как были,
+     * новые участники (с e-mail) добавляются. Если прочитать файл не удалось — ничего не пишем,
+     * чтобы не создать копию и не затереть чужие правки.
+     */
+    suspend fun updateEvent(ref: String, uidHint: String?, data: YandexEventData): Result<YandexRef> {
+        val login = syncPrefs.yandexLogin ?: tokenManager.getUserLogin()
+        ?: return Result.failure(Exception("Не авторизован"))
+        val appPassword = syncPrefs.yandexAppPassword
+            ?: return Result.failure(Exception("Пароль приложения не задан"))
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val request = Request.Builder()
-                    .url("https://caldav.yandex.ru/calendars/$login/events-default/$resourceName.ics")
-                    .get()
-                    .header("Authorization", basicAuthHeader(login, appPassword))
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (response.code in 200..299) {
-                        val ics = (response.body?.string() ?: "").replace(Regex("\r?\n[ \t]"), "")
-                        extractIcsField(ics, "UID")
-                    } else null
+                when (val got = httpGet(login, appPassword, ref)) {
+                    is GetResult.Failed ->
+                        Result.failure(Exception("Не удалось прочитать событие в Яндексе: ${got.reason}"))
+                    GetResult.NotFound -> {
+                        // Событие удалили в Яндексе — создаём заново под тем же именем и UID
+                        val uid = uidHint ?: "event-$ref@roombooking"
+                        put(login, appPassword, ref, buildNewIcs(uid, data)).map { YandexRef(ref, uid) }
+                    }
+                    is GetResult.Found -> {
+                        val p = Ics.parseParticipants(data.participants)
+                        val ics = Ics.updateExisting(
+                            got.body,
+                            IcsUpdate(
+                                summary = data.summary,
+                                description = Ics.composeDescription(data.description, p.names),
+                                location = data.location,
+                                start = data.start,
+                                end = data.end,
+                                newAttendees = p.attendees,
+                                ownerEmail = ownerEmail(),
+                                zone = ZoneId.systemDefault()
+                            )
+                        ) ?: return@withContext Result.failure(Exception("В файле события нет VEVENT"))
+                        val uid = Ics.uidOf(got.body) ?: uidHint ?: "event-$ref@roombooking"
+                        put(login, appPassword, ref, ics).map { YandexRef(ref, uid) }
+                    }
                 }
             } catch (e: Exception) {
-                android.util.Log.w("YandexRepo", "fetchUid failed: ${e.message}")
-                null
+                android.util.Log.e("YandexRepo", "updateEvent failed", e)
+                Result.failure(e)
             }
         }
     }
@@ -251,9 +303,8 @@ class YandexCalendarRepository @Inject constructor(
 
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val url = "https://caldav.yandex.ru/calendars/$login/events-default/$yandexEventId.ics"
                 val request = Request.Builder()
-                    .url(url)
+                    .url(resourceUrl(login, yandexEventId))
                     .delete()
                     .header("Authorization", basicAuthHeader(login, appPassword))
                     .build()
@@ -270,57 +321,15 @@ class YandexCalendarRepository @Inject constructor(
         }
     }
 
-    // ─── Генерация ICS ────────────────────────────────────────────────────
-
-    private fun generateIcs(
-        summary: String, description: String?,
-        start: String, end: String, location: String, externalId: String,
-        participants: String = "",
-        uid: String? = null
-    ): String {
-        // Яндекс показывает в поле «Участники» только реальные e-mail приглашённых,
-        // а в приложении участники — свободный текст (фамилии). Поэтому кладём их
-        // в описание события, там они гарантированно видны.
-        val fullDescription = buildString {
-            append(description.orEmpty())
-            if (participants.isNotBlank()) {
-                if (isNotEmpty()) append("\n\n")
-                append("Участники: ").append(participants.trim())
-            }
-        }
-        // ИСПРАВЛЕНО: конвертируем в UTC — суффикс Z означает UTC,
-        // Яндекс сам покажет время в локальной зоне пользователя
-        // Раньше было +03:00 хардкодом — из-за этого сдвиг на 3 часа
-        val startUtc = OffsetDateTime.parse(start).atZoneSameInstant(ZoneOffset.UTC)
-        val endUtc = OffsetDateTime.parse(end).atZoneSameInstant(ZoneOffset.UTC)
-        val now = OffsetDateTime.now(ZoneOffset.UTC).format(icsDateFormatter)
-
-        fun escape(s: String) = s
-            .replace("\\", "\\\\").replace(";", "\\;")
-            .replace(",", "\\,").replace("\n", "\\n")
-
-        return buildString {
-            append("BEGIN:VCALENDAR\r\n")
-            append("VERSION:2.0\r\n")
-            append("PRODID:-//RoomBooking//EN\r\n")
-            append("CALSCALE:GREGORIAN\r\n")
-            append("BEGIN:VEVENT\r\n")
-            append("UID:${uid ?: "event-$externalId@roombooking"}\r\n")
-            append("DTSTAMP:$now\r\n")
-            append("DTSTART:${startUtc.format(icsDateFormatter)}\r\n")
-            append("DTEND:${endUtc.format(icsDateFormatter)}\r\n")
-            append("SUMMARY:${escape(summary)}\r\n")
-            append("DESCRIPTION:${escape(fullDescription)}\r\n")
-            append("LOCATION:${escape(location)}\r\n")
-            append("END:VEVENT\r\n")
-            append("END:VCALENDAR\r\n")
-        }
-    }
-
     // ─── Парсинг CalDAV REPORT ответа ─────────────────────────────────────
+
+    private fun xmlUnescape(s: String): String = s
+        .replace("&#13;", "").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 
     private fun parseCalDavResponse(xml: String): List<CalendarEventData> {
         val events = mutableListOf<CalendarEventData>()
+        val zone = ZoneId.systemDefault()
         val responseRegex = Regex("<(?:\\w+:)?response[ >].*?</(?:\\w+:)?response>", RegexOption.DOT_MATCHES_ALL)
         val hrefRegex = Regex("<(?:\\w+:)?href>\\s*(.*?)\\s*</(?:\\w+:)?href>", RegexOption.DOT_MATCHES_ALL)
         val vcalRegex = Regex("BEGIN:VCALENDAR.*?END:VCALENDAR", RegexOption.DOT_MATCHES_ALL)
@@ -335,105 +344,25 @@ class YandexCalendarRepository @Inject constructor(
                 hrefRegex.find(block)?.groupValues?.get(1)
                     ?.trimEnd('/')?.substringAfterLast('/')?.removeSuffix(".ics")
                     ?.takeIf { it.isNotBlank() }
+            val escaped = !block.contains("<![CDATA[")
             vcalRegex.findAll(block).forEach { match ->
                 try {
-                    // Длинные строки в ICS переносятся (продолжение начинается с пробела) —
-                    // склеиваем, иначе длинное описание с участниками обрежется
-                    val ics = match.value.replace(Regex("\\r?\\n[ \\t]"), "")
-                    val uid = extractIcsField(ics, "UID") ?: return@forEach
-                    val summary = unescapeIcs(extractIcsField(ics, "SUMMARY") ?: "")
-                    val description = unescapeIcs(extractIcsField(ics, "DESCRIPTION") ?: "")
-                    val location = unescapeIcs(extractIcsField(ics, "LOCATION") ?: "")
-                    // ИСПРАВЛЕНО: используем extractIcsFieldWithParams — умеет читать TZID=
-                    val dtStart = parseIcsDate(extractIcsFieldWithParams(ics, "DTSTART")) ?: return@forEach
-                    val dtEnd = parseIcsDate(extractIcsFieldWithParams(ics, "DTEND")) ?: dtStart + 3600_000
-                    events.add(CalendarEventData(
-                        id = uid.hashCode().toLong(), title = summary,
-                        description = description, location = location,
-                        dtStart = dtStart, dtEnd = dtEnd, ref = ref
-                    ))
+                    // Разбираем только VEVENT: служебные блоки (VTIMEZONE и др.) не считаются событиями —
+                    // раньше из-за них появлялись события с датой 01.01.1601
+                    val ics = if (escaped) xmlUnescape(match.value) else match.value
+                    Ics.parseEvents(ics, zone).forEach { e ->
+                        events.add(CalendarEventData(
+                            id = e.uid.hashCode().toLong(), title = e.summary,
+                            description = e.description, location = e.location,
+                            dtStart = e.startMs, dtEnd = e.endMs,
+                            ref = ref, uid = e.uid, attendees = e.attendees
+                        ))
+                    }
                 } catch (e: Exception) {
                     android.util.Log.w("YandexRepo", "Failed to parse VEVENT", e)
                 }
             }
         }
         return events
-    }
-
-    // Снимаем экранирование ICS за один проход (\n, \, \; и \\)
-    private fun unescapeIcs(s: String): String =
-        Regex("\\\\(.)").replace(s) { m ->
-            when (m.groupValues[1]) {
-                "n", "N" -> "\n"
-                else -> m.groupValues[1]
-            }
-        }
-
-    private fun extractIcsField(ics: String, field: String): String? =
-        Regex("^$field[^:;]*:(.+)$", RegexOption.MULTILINE)
-            .find(ics)?.groupValues?.get(1)?.trim()
-
-    // ИСПРАВЛЕНО: обрабатывает оба формата:
-    // "DTSTART:20260629T053000Z"               → возвращает "20260629T053000Z"
-    // "DTSTART;TZID=Europe/Moscow:20260629T083000" → возвращает "20260629T083000|TZID=Europe/Moscow"
-    private fun extractIcsFieldWithParams(ics: String, field: String): String? {
-        // Сначала проверяем формат с TZID
-        val tzidRegex = Regex("^$field;TZID=([^:]+):(.+)$", RegexOption.MULTILINE)
-        val tzidMatch = tzidRegex.find(ics)
-        if (tzidMatch != null) {
-            val tzId = tzidMatch.groupValues[1].trim()
-            val dateValue = tzidMatch.groupValues[2].trim()
-            return "$dateValue|TZID=$tzId"
-        }
-        // Обычный формат без параметров
-        return Regex("^$field:(.+)$", RegexOption.MULTILINE)
-            .find(ics)?.groupValues?.get(1)?.trim()
-    }
-
-    private fun parseIcsDate(dateStr: String?): Long? {
-        dateStr ?: return null
-        return try {
-            // Формат с TZID: "20260629T083000|TZID=Europe/Moscow"
-            if (dateStr.contains("|TZID=")) {
-                val parts = dateStr.split("|TZID=")
-                val rawDate = parts[0].trim()   // "20260629T083000"
-                val tzId = parts[1].trim()      // "Europe/Moscow"
-
-                // 20260629T083000 → 2026-06-29T08:30:00
-                val normalized = rawDate.replace(
-                    Regex("(\\d{4})(\\d{2})(\\d{2})T(\\d{2})(\\d{2})(\\d{2})"),
-                    "$1-$2-$3T$4:$5:$6"
-                )
-                val zone = try {
-                    ZoneId.of(tzId)
-                } catch (e: Exception) {
-                    android.util.Log.w("YandexRepo", "Unknown TZID '$tzId', fallback to Moscow")
-                    ZoneId.of("Europe/Moscow")
-                }
-                LocalDateTime.parse(normalized)
-                    .atZone(zone)
-                    .toInstant()
-                    .toEpochMilli()
-            } else {
-                // Форматы без TZID:
-                // "20260629T053000Z" (UTC с Z)
-                // "20260629T053000"  (без зоны — считаем UTC)
-                // "2026-06-29T05:30:00Z" (уже ISO)
-                val normalized = dateStr
-                    .replace(Regex("(\\d{4})(\\d{2})(\\d{2})T(\\d{2})(\\d{2})(\\d{2})Z"),
-                        "$1-$2-$3T$4:$5:$6+00:00")
-                    .replace(Regex("(\\d{4})(\\d{2})(\\d{2})T(\\d{2})(\\d{2})(\\d{2})$"),
-                        "$1-$2-$3T$4:$5:$6+00:00")
-                    .let {
-                        // Если уже содержит разделители дат и нет зоны — добавим UTC
-                        if (it.matches(Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$")))
-                            "${it}+00:00" else it
-                    }
-                OffsetDateTime.parse(normalized).toInstant().toEpochMilli()
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("YandexRepo", "Cannot parse ICS date: '$dateStr'", e)
-            null
-        }
     }
 }

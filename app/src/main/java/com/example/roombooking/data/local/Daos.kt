@@ -87,4 +87,8 @@ interface EventDao {
 
     @Query("SELECT * FROM events WHERE id = :id LIMIT 1")
     suspend fun getEventById(id: Long): EventEntity?
+
+    // Мусор прошлых версий: события с датой 1601 года (читалась служебная дата часового пояса)
+    @Query("DELETE FROM events WHERE dateStart < '1971-01-01' AND yandexEventId IS NOT NULL")
+    suspend fun deleteBogusImported(): Int
 }

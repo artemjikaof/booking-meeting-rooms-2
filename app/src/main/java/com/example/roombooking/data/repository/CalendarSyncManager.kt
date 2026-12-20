@@ -153,7 +153,10 @@ data class CalendarEventData(
     val location: String, val dtStart: Long, val dtEnd: Long,
     // Только для Яндекс Календаря: имя файла события (…/events-default/<ref>.ics).
     // По нему событие можно изменить или удалить, не создавая дубль.
-    val ref: String? = null
+    val ref: String? = null,
+    // Только для Яндекса: UID события (не меняется при правках) и приглашённые участники
+    val uid: String? = null,
+    val attendees: List<IcsAttendee> = emptyList()
 )
 
 data class DeviceCalendar(val id: Long, val displayName: String, val accountName: String)

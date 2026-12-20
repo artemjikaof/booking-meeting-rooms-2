@@ -15,6 +15,7 @@ import androidx.room.util.DBUtil;
 import androidx.sqlite.db.SupportSQLiteStatement;
 import java.lang.Class;
 import java.lang.Exception;
+import java.lang.Integer;
 import java.lang.Long;
 import java.lang.Object;
 import java.lang.Override;
@@ -42,13 +43,15 @@ public final class EventDao_Impl implements EventDao {
 
   private final SharedSQLiteStatement __preparedStmtOfDeleteEventById;
 
+  private final SharedSQLiteStatement __preparedStmtOfDeleteBogusImported;
+
   public EventDao_Impl(@NonNull final RoomDatabase __db) {
     this.__db = __db;
     this.__insertionAdapterOfEventEntity = new EntityInsertionAdapter<EventEntity>(__db) {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR REPLACE INTO `events` (`id`,`title`,`dateStart`,`dateEnd`,`timeStart`,`timeEnd`,`roomId`,`roomName`,`description`,`participants`,`syncToDeviceCalendar`,`deviceCalendarEventId`,`yandexEventId`,`fromDeviceCalendar`,`lastModifiedInApp`,`lastModifiedInCalendar`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        return "INSERT OR REPLACE INTO `events` (`id`,`title`,`dateStart`,`dateEnd`,`timeStart`,`timeEnd`,`roomId`,`roomName`,`description`,`participants`,`syncToDeviceCalendar`,`deviceCalendarEventId`,`yandexEventId`,`yandexUid`,`fromDeviceCalendar`,`lastModifiedInApp`,`lastModifiedInCalendar`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -108,13 +111,18 @@ public final class EventDao_Impl implements EventDao {
         } else {
           statement.bindString(13, entity.getYandexEventId());
         }
-        final int _tmp_1 = entity.getFromDeviceCalendar() ? 1 : 0;
-        statement.bindLong(14, _tmp_1);
-        statement.bindLong(15, entity.getLastModifiedInApp());
-        if (entity.getLastModifiedInCalendar() == null) {
-          statement.bindNull(16);
+        if (entity.getYandexUid() == null) {
+          statement.bindNull(14);
         } else {
-          statement.bindLong(16, entity.getLastModifiedInCalendar());
+          statement.bindString(14, entity.getYandexUid());
+        }
+        final int _tmp_1 = entity.getFromDeviceCalendar() ? 1 : 0;
+        statement.bindLong(15, _tmp_1);
+        statement.bindLong(16, entity.getLastModifiedInApp());
+        if (entity.getLastModifiedInCalendar() == null) {
+          statement.bindNull(17);
+        } else {
+          statement.bindLong(17, entity.getLastModifiedInCalendar());
         }
       }
     };
@@ -135,7 +143,7 @@ public final class EventDao_Impl implements EventDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "UPDATE OR ABORT `events` SET `id` = ?,`title` = ?,`dateStart` = ?,`dateEnd` = ?,`timeStart` = ?,`timeEnd` = ?,`roomId` = ?,`roomName` = ?,`description` = ?,`participants` = ?,`syncToDeviceCalendar` = ?,`deviceCalendarEventId` = ?,`yandexEventId` = ?,`fromDeviceCalendar` = ?,`lastModifiedInApp` = ?,`lastModifiedInCalendar` = ? WHERE `id` = ?";
+        return "UPDATE OR ABORT `events` SET `id` = ?,`title` = ?,`dateStart` = ?,`dateEnd` = ?,`timeStart` = ?,`timeEnd` = ?,`roomId` = ?,`roomName` = ?,`description` = ?,`participants` = ?,`syncToDeviceCalendar` = ?,`deviceCalendarEventId` = ?,`yandexEventId` = ?,`yandexUid` = ?,`fromDeviceCalendar` = ?,`lastModifiedInApp` = ?,`lastModifiedInCalendar` = ? WHERE `id` = ?";
       }
 
       @Override
@@ -195,15 +203,20 @@ public final class EventDao_Impl implements EventDao {
         } else {
           statement.bindString(13, entity.getYandexEventId());
         }
-        final int _tmp_1 = entity.getFromDeviceCalendar() ? 1 : 0;
-        statement.bindLong(14, _tmp_1);
-        statement.bindLong(15, entity.getLastModifiedInApp());
-        if (entity.getLastModifiedInCalendar() == null) {
-          statement.bindNull(16);
+        if (entity.getYandexUid() == null) {
+          statement.bindNull(14);
         } else {
-          statement.bindLong(16, entity.getLastModifiedInCalendar());
+          statement.bindString(14, entity.getYandexUid());
         }
-        statement.bindLong(17, entity.getId());
+        final int _tmp_1 = entity.getFromDeviceCalendar() ? 1 : 0;
+        statement.bindLong(15, _tmp_1);
+        statement.bindLong(16, entity.getLastModifiedInApp());
+        if (entity.getLastModifiedInCalendar() == null) {
+          statement.bindNull(17);
+        } else {
+          statement.bindLong(17, entity.getLastModifiedInCalendar());
+        }
+        statement.bindLong(18, entity.getId());
       }
     };
     this.__preparedStmtOfDeleteEventById = new SharedSQLiteStatement(__db) {
@@ -211,6 +224,14 @@ public final class EventDao_Impl implements EventDao {
       @NonNull
       public String createQuery() {
         final String _query = "DELETE FROM events WHERE id = ?";
+        return _query;
+      }
+    };
+    this.__preparedStmtOfDeleteBogusImported = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "DELETE FROM events WHERE dateStart < '1971-01-01' AND yandexEventId IS NOT NULL";
         return _query;
       }
     };
@@ -296,6 +317,29 @@ public final class EventDao_Impl implements EventDao {
   }
 
   @Override
+  public Object deleteBogusImported(final Continuation<? super Integer> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Integer>() {
+      @Override
+      @NonNull
+      public Integer call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfDeleteBogusImported.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            final Integer _result = _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return _result;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfDeleteBogusImported.release(_stmt);
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
   public Flow<List<EventEntity>> getAllEvents() {
     final String _sql = "SELECT * FROM events ORDER BY dateStart ASC, timeStart ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
@@ -318,6 +362,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -392,6 +437,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -404,7 +455,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -449,6 +500,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -523,6 +575,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -535,7 +593,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -576,6 +634,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -650,6 +709,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -662,7 +727,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -707,6 +772,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -781,6 +847,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -793,7 +865,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -863,6 +935,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -937,6 +1010,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -949,7 +1028,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -985,6 +1064,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -1059,6 +1139,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -1071,7 +1157,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -1107,6 +1193,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -1181,6 +1268,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -1193,7 +1286,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _item = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
             _result.add(_item);
           }
           return _result;
@@ -1232,6 +1325,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -1305,6 +1399,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -1317,7 +1417,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _result = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _result = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
           } else {
             _result = null;
           }
@@ -1399,6 +1499,7 @@ public final class EventDao_Impl implements EventDao {
           final int _cursorIndexOfSyncToDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "syncToDeviceCalendar");
           final int _cursorIndexOfDeviceCalendarEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "deviceCalendarEventId");
           final int _cursorIndexOfYandexEventId = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexEventId");
+          final int _cursorIndexOfYandexUid = CursorUtil.getColumnIndexOrThrow(_cursor, "yandexUid");
           final int _cursorIndexOfFromDeviceCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "fromDeviceCalendar");
           final int _cursorIndexOfLastModifiedInApp = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInApp");
           final int _cursorIndexOfLastModifiedInCalendar = CursorUtil.getColumnIndexOrThrow(_cursor, "lastModifiedInCalendar");
@@ -1472,6 +1573,12 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpYandexEventId = _cursor.getString(_cursorIndexOfYandexEventId);
             }
+            final String _tmpYandexUid;
+            if (_cursor.isNull(_cursorIndexOfYandexUid)) {
+              _tmpYandexUid = null;
+            } else {
+              _tmpYandexUid = _cursor.getString(_cursorIndexOfYandexUid);
+            }
             final boolean _tmpFromDeviceCalendar;
             final int _tmp_1;
             _tmp_1 = _cursor.getInt(_cursorIndexOfFromDeviceCalendar);
@@ -1484,7 +1591,7 @@ public final class EventDao_Impl implements EventDao {
             } else {
               _tmpLastModifiedInCalendar = _cursor.getLong(_cursorIndexOfLastModifiedInCalendar);
             }
-            _result = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
+            _result = new EventEntity(_tmpId,_tmpTitle,_tmpDateStart,_tmpDateEnd,_tmpTimeStart,_tmpTimeEnd,_tmpRoomId,_tmpRoomName,_tmpDescription,_tmpParticipants,_tmpSyncToDeviceCalendar,_tmpDeviceCalendarEventId,_tmpYandexEventId,_tmpYandexUid,_tmpFromDeviceCalendar,_tmpLastModifiedInApp,_tmpLastModifiedInCalendar);
           } else {
             _result = null;
           }

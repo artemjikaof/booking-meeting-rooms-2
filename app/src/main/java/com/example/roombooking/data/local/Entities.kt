@@ -27,7 +27,8 @@ data class EventEntity(
     val participants: String = "",
     val syncToDeviceCalendar: Boolean = false,
     val deviceCalendarEventId: Long? = null,
-    val yandexEventId: String? = null,
+    val yandexEventId: String? = null,   // имя файла события в Яндексе (…/<ref>.ics)
+    val yandexUid: String? = null,       // UID события в Яндексе — не меняется при правках
     val fromDeviceCalendar: Boolean = false,
     val lastModifiedInApp: Long = System.currentTimeMillis(),
     val lastModifiedInCalendar: Long? = null

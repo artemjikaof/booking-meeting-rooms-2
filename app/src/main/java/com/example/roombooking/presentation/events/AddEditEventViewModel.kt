@@ -92,6 +92,14 @@ class AddEditEventViewModel @Inject constructor(
                     val yEndLocal = Instant.ofEpochMilli(yEvent.dtEnd)
                         .atZone(zone).toLocalDateTime()
 
+                    // Это то же самое событие в Яндексе, которое мы редактируем, — с самим собой не конфликтуем
+                    val own = _currentEvent.value
+                    if (own != null &&
+                        ((own.yandexUid != null && own.yandexUid == yEvent.uid) ||
+                                (own.yandexEventId != null && own.yandexEventId == yEvent.ref))) {
+                        return@forEach
+                    }
+
                     // Фильтруем только события на нужную дату
                     if (yStartLocal.toLocalDate().toString() != dateStart) return@forEach
 
@@ -121,6 +129,12 @@ class AddEditEventViewModel @Inject constructor(
                 description = description, participants = participants,
                 syncToDeviceCalendar = syncToCalendar,
                 deviceCalendarEventId = _currentEvent.value?.deviceCalendarEventId,
+                // Связь с Яндекс Календарём не должна теряться при правке в приложении:
+                // раньше эти поля обнулялись, и синхронизация создавала копию события
+                yandexEventId = _currentEvent.value?.yandexEventId,
+                yandexUid = _currentEvent.value?.yandexUid,
+                fromDeviceCalendar = _currentEvent.value?.fromDeviceCalendar ?: false,
+                lastModifiedInCalendar = _currentEvent.value?.lastModifiedInCalendar,
                 lastModifiedInApp = System.currentTimeMillis()
             )
 

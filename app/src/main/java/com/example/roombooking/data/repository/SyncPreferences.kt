@@ -64,4 +64,16 @@ class SyncPreferences @Inject constructor(
     fun clearSyncBase(eventId: Long) {
         prefs.edit().remove("sync_base_$eventId").apply()
     }
+
+    // Снимок события на момент последней синхронизации с Яндекс Календарём
+    fun getYandexBase(eventId: Long): YandexContent? =
+        YandexContent.parse(prefs.getString("yandex_base_$eventId", null))
+
+    fun setYandexBase(eventId: Long, content: YandexContent) {
+        prefs.edit().putString("yandex_base_$eventId", content.serialize()).apply()
+    }
+
+    fun clearYandexBase(eventId: Long) {
+        prefs.edit().remove("yandex_base_$eventId").apply()
+    }
 }
